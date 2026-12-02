@@ -1,0 +1,528 @@
+{
+ "identity": {
+  "3732": {
+   "TimeDateStamp": "0x6afdc0cf",
+   "SizeOfImage": "0x13c7e000",
+   "CheckSum": "0x13787b92",
+   "ImageBase": "0x140000000"
+  },
+  "3850": {
+   "TimeDateStamp": "0x6b0d18e9",
+   "SizeOfImage": "0x142f3000",
+   "CheckSum": "0x13def4e8",
+   "ImageBase": "0x140000000"
+  }
+ },
+ "vtables": {
+  ".?AVPointClimbMovementMethod@pa@@": {
+   "old": [
+    "0x59a7c90"
+   ],
+   "new": [
+    "0x5b360d0"
+   ],
+   "slots_old": [
+    10
+   ],
+   "slots_new": [
+    10
+   ],
+   "all_new": [
+    [
+     "0x5b360d0",
+     0
+    ]
+   ]
+  },
+  ".?AVLadderClimbMovementMethod@pa@@": {
+   "old": [
+    "0x59a7c38"
+   ],
+   "new": [
+    "0x5b36128"
+   ],
+   "slots_old": [
+    10
+   ],
+   "slots_new": [
+    10
+   ],
+   "all_new": [
+    [
+     "0x5b36128",
+     0
+    ]
+   ]
+  },
+  ".?AVClientEquipSlotActorComponent@pa@@": {
+   "old": [
+    "0x59ce1d8"
+   ],
+   "new": [
+    "0x5b5c6b0"
+   ],
+   "slots_old": [
+    67
+   ],
+   "slots_new": [
+    67
+   ],
+   "all_new": [
+    [
+     "0x5b5c6b0",
+     0
+    ]
+   ]
+  },
+  ".?AVCommonEquipSlotActorComponent@pa@@": {
+   "old": [
+    "0x5d48810"
+   ],
+   "new": [
+    "0x5ed7128"
+   ],
+   "slots_old": [
+    67
+   ],
+   "slots_new": [
+    67
+   ],
+   "all_new": [
+    [
+     "0x5ed7128",
+     0
+    ]
+   ]
+  },
+  ".?AVServerEquipSlotActorComponent@pa@@": {
+   "old": [
+    "0x5f71898"
+   ],
+   "new": [
+    "0x60fde90"
+   ],
+   "slots_old": [
+    67
+   ],
+   "slots_new": [
+    67
+   ],
+   "all_new": [
+    [
+     "0x60fde90",
+     0
+    ]
+   ]
+  },
+  ".?AVClientSkillActorComponent@pa@@": {
+   "old": [
+    "0x59d53e8"
+   ],
+   "new": [
+    "0x5b63948"
+   ],
+   "slots_old": [
+    54
+   ],
+   "slots_new": [
+    54
+   ],
+   "all_new": [
+    [
+     "0x5b63948",
+     0
+    ]
+   ]
+  },
+  ".?AVICharacterMovementMethod@pa@@": {
+   "old": [
+    "0x59a7e50"
+   ],
+   "new": [
+    "0x5b362e8"
+   ],
+   "slots_old": [
+    10
+   ],
+   "slots_new": [
+    10
+   ],
+   "all_new": [
+    [
+     "0x5b362e8",
+     0
+    ]
+   ]
+  },
+  ".?AVClientInventoryActorComponent@pa@@": {
+   "old": [
+    "0x59cf760"
+   ],
+   "new": [
+    "0x5b5dc88"
+   ],
+   "slots_old": [
+    47
+   ],
+   "slots_new": [
+    47
+   ],
+   "all_new": [
+    [
+     "0x5b5dc88",
+     0
+    ]
+   ]
+  },
+  ".?AVClientStatusActorComponent@pa@@": {
+   "old": [
+    "0x599dc40"
+   ],
+   "new": [
+    "0x5b2c220"
+   ],
+   "slots_old": [
+    106
+   ],
+   "slots_new": [
+    106
+   ],
+   "all_new": [
+    [
+     "0x5b2c220",
+     0
+    ]
+   ]
+  },
+  ".?AVClientCharacterControlActorComponent@pa@@": {
+   "old": [
+    "0x59c6748"
+   ],
+   "new": [
+    "0x5b54d90"
+   ],
+   "slots_old": [
+    105
+   ],
+   "slots_new": [
+    105
+   ],
+   "all_new": [
+    [
+     "0x5b54d90",
+     0
+    ]
+   ]
+  },
+  ".?AVClientChildOnlyInGameActor@pa@@": {
+   "old": [
+    "0x59961d0"
+   ],
+   "new": [
+    "0x5b237c0"
+   ],
+   "slots_old": [
+    162
+   ],
+   "slots_new": [
+    162
+   ],
+   "all_new": [
+    [
+     "0x5b237c0",
+     0
+    ]
+   ]
+  }
+ },
+ "pointclimb_slots": {
+  "0": {
+   "rva_old": "0x78d9b0",
+   "rva_new": "0x7c71f0",
+   "sim": 0.211,
+   "override_old": true,
+   "override_new": true,
+   "ninstr_old": 14,
+   "ninstr_new": 5,
+   "members_old": [],
+   "members_new": []
+  },
+  "1": {
+   "rva_old": "0x78e400",
+   "rva_new": "0x7c7c40",
+   "sim": 0.995,
+   "override_old": true,
+   "override_new": true,
+   "ninstr_old": 400,
+   "ninstr_new": 400,
+   "members_old": [
+    "0x20",
+    "0x50",
+    "0x58",
+    "0x2b4"
+   ],
+   "members_new": [
+    "0x20",
+    "0x50",
+    "0x58",
+    "0x2b4"
+   ]
+  },
+  "2": {
+   "rva_old": "0xbf5c00",
+   "rva_new": "0xc41380",
+   "sim": 0.973,
+   "override_old": false,
+   "override_new": false,
+   "ninstr_old": 183,
+   "ninstr_new": 183,
+   "members_old": [
+    "0x18",
+    "0x20",
+    "0x60",
+    "0x68",
+    "0xa4",
+    "0xc8",
+    "0xdc",
+    "0x4e8"
+   ],
+   "members_new": [
+    "0x18",
+    "0x20",
+    "0x60",
+    "0x68",
+    "0xa4",
+    "0xc8",
+    "0xdc",
+    "0x538"
+   ]
+  },
+  "3": {
+   "rva_old": "0x78ed00",
+   "rva_new": "0x7c8540",
+   "sim": 1.0,
+   "override_old": true,
+   "override_new": true,
+   "ninstr_old": 4,
+   "ninstr_new": 4,
+   "members_old": [
+    "0x15",
+    "0x18",
+    "0x20",
+    "0x31",
+    "0x50",
+    "0x58"
+   ],
+   "members_new": [
+    "0x15",
+    "0x18",
+    "0x20",
+    "0x31",
+    "0x50",
+    "0x58"
+   ]
+  },
+  "4": {
+   "rva_old": "0x78ed10",
+   "rva_new": "0x7c8550",
+   "sim": 1.0,
+   "override_old": true,
+   "override_new": true,
+   "ninstr_old": 203,
+   "ninstr_new": 203,
+   "members_old": [
+    "0x15",
+    "0x18",
+    "0x20",
+    "0x31",
+    "0x48",
+    "0x50",
+    "0x58",
+    "0x6c",
+    "0x74"
+   ],
+   "members_new": [
+    "0x15",
+    "0x18",
+    "0x20",
+    "0x31",
+    "0x48",
+    "0x50",
+    "0x58",
+    "0x6c",
+    "0x74"
+   ]
+  },
+  "5": {
+   "rva_old": "0x3a7190",
+   "rva_new": "0x3b26f0",
+   "sim": 1.0,
+   "override_old": false,
+   "override_new": false,
+   "ninstr_old": 4,
+   "ninstr_new": 4,
+   "members_old": [],
+   "members_new": []
+  },
+  "6": {
+   "rva_old": "0x78f0c0",
+   "rva_new": "0x7c8900",
+   "sim": 1.0,
+   "override_old": true,
+   "override_new": true,
+   "ninstr_old": 34,
+   "ninstr_new": 34,
+   "members_old": [
+    "0x31",
+    "0x50",
+    "0x58"
+   ],
+   "members_new": [
+    "0x31",
+    "0x50",
+    "0x58"
+   ]
+  },
+  "7": {
+   "rva_old": "0x78da40",
+   "rva_new": "0x7c7280",
+   "sim": 1.0,
+   "override_old": true,
+   "override_new": true,
+   "ninstr_old": 75,
+   "ninstr_new": 75,
+   "members_old": [
+    "0x18",
+    "0x34",
+    "0x178",
+    "0x198",
+    "0x210",
+    "0x298",
+    "0x29a",
+    "0x2c0"
+   ],
+   "members_new": [
+    "0x18",
+    "0x34",
+    "0x178",
+    "0x198",
+    "0x210",
+    "0x298",
+    "0x29a",
+    "0x2c0"
+   ]
+  },
+  "8": {
+   "rva_old": "0x78de50",
+   "rva_new": "0x7c7690",
+   "sim": 0.985,
+   "override_old": true,
+   "override_new": true,
+   "ninstr_old": 332,
+   "ninstr_new": 332,
+   "members_old": [
+    "0x18",
+    "0x38",
+    "0x58",
+    "0xc8",
+    "0x1fc"
+   ],
+   "members_new": [
+    "0x18",
+    "0x38",
+    "0x58",
+    "0xc8",
+    "0x1fc"
+   ]
+  },
+  "9": {
+   "rva_old": "0x3a7190",
+   "rva_new": "0x3b26f0",
+   "sim": 1.0,
+   "override_old": false,
+   "override_new": false,
+   "ninstr_old": 4,
+   "ninstr_new": 4,
+   "members_old": [],
+   "members_new": []
+  }
+ },
+ "slot_signatures": {
+  "1": {
+   "nins": 40,
+   "hits": [
+    "0x7c7c40"
+   ],
+   "matches_vtable": true
+  },
+  "4": {
+   "nins": 40,
+   "hits": [
+    "0x7c8550"
+   ],
+   "matches_vtable": true
+  },
+  "6": {
+   "nins": 40,
+   "hits": [
+    "0x7c8900"
+   ],
+   "matches_vtable": true
+  },
+  "7": {
+   "nins": 40,
+   "hits": [
+    "0x7c7280"
+   ],
+   "matches_vtable": true
+  },
+  "8": {
+   "nins": 40,
+   "hits": [
+    "0x7c7690"
+   ],
+   "matches_vtable": true
+  }
+ },
+ "equip_condition_worker": {
+  "rva_old": "0x189e790",
+  "rva_new": "0x192be90",
+  "nins": 40,
+  "sim": 0.996,
+  "reads": [
+   "[rax+0x68] -> rcx; [rcx+0x38] -> r13 (actor -> component list -> equip component)"
+  ]
+ },
+ "component_vtables": {
+  ".?AVClientEquipSlotActorComponent@pa@@": {
+   "slots": 67,
+   "identical": 34,
+   "median": 1.0,
+   "min": 0.01
+  },
+  ".?AVClientInventoryActorComponent@pa@@": {
+   "slots": 47,
+   "identical": 23,
+   "median": 0.976,
+   "min": 0.195
+  },
+  ".?AVClientStatusActorComponent@pa@@": {
+   "slots": 106,
+   "identical": 53,
+   "median": 0.998,
+   "min": 0.1
+  },
+  ".?AVClientCharacterControlActorComponent@pa@@": {
+   "slots": 105,
+   "identical": 36,
+   "median": 0.75,
+   "min": 0.0
+  },
+  ".?AVClientChildOnlyInGameActor@pa@@": {
+   "slots": 162,
+   "identical": 106,
+   "median": 1.0,
+   "min": 0.071
+  }
+ }
+}

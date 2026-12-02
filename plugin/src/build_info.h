@@ -1,13 +1,13 @@
 #pragma once
 #include <cstdint>
 // Every constant here was read off the exe on disk by research/pe.py,
-// research/static_findings.py  and research/port3663*.py (3663).
+// tools/re/port3732.py (3732) and tools/re/port_build.py (3850).
 // Nothing is trusted at runtime without being re-checked against the live
 // image: PE identity first (selects the table below), then the RTTI name behind
 // every vtable, then every slot value we touch. Any other build: fail closed.
 namespace cm::build
 {
-    inline constexpr const char* kVersion = "0.1.6-diag";
+    inline constexpr const char* kVersion = "0.1.7-diag";
 
     struct Vt { uint32_t rva; const char* rtti; };
     // PointClimbMovementMethod slots (ICharacterMovementMethod layout):
@@ -24,26 +24,6 @@ namespace cm::build
         Vt pointClimb, ladderClimb, clientEquipSlot, commonEquipSlot, serverEquipSlot, clientSkill;
         uint32_t slotRva[kSlotCount];
         uint32_t ownerOffset; // [this+0x18] read by begin/end on both builds
-    };
-
-    // Nov 9 2026 update, CrimsonDesert.exe 1.0.0.3663,
-    // sha256 8be67178d9b9a149c361a731051665e0ba4d441e250ae1dfe645bd6e524345c8
-    // Each RTTI name has exactly one vtable; all 7 vtables keep their slot
-    // counts (10/10/10/67/67/67/54) and PointClimb keeps the same override
-    // pattern vs ICharacterMovementMethod. Slots 4/6 are instruction-identical
-    // to 3576, slots 7/8 differ only in member offsets (object grew 0x58) and
-    // still read [this+0x18]; slot 1 (update) was recompiled (sim 0.67).
-    inline constexpr BuildDef k3663 {
-        "CrimsonDesert.exe 1.0.0.3663 (Nov 9 2026 update)",
-        0x6AF5D198u, 0x144E9000u, 0x13FF2BD0u,
-        { 0x059A2B48u, ".?AVPointClimbMovementMethod@pa@@" },
-        { 0x059A2BA0u, ".?AVLadderClimbMovementMethod@pa@@" },
-        { 0x059C90F8u, ".?AVClientEquipSlotActorComponent@pa@@" },
-        { 0x05D43420u, ".?AVCommonEquipSlotActorComponent@pa@@" },
-        { 0x05F6C518u, ".?AVServerEquipSlotActorComponent@pa@@" },
-        { 0x059D02F0u, ".?AVClientSkillActorComponent@pa@@" },
-        { 0x0078DEE0u, 0x0078E5F0u, 0x0078E9A0u, 0x0078D520u, 0x0078D930u },
-        0x18,
     };
 
     // Nov 19 2026 update, CrimsonDesert.exe 1.0.0.3732,
@@ -67,8 +47,31 @@ namespace cm::build
         0x18,
     };
 
-    // Newest first. 1.0.0.3576 was dropped in 0.1.6 (superseded twice).
-    inline constexpr const BuildDef* kBuilds[] = { &k3732, &k3663 };
+    // Nov 30 2026 update (2.06 + dlc_01 line), CrimsonDesert.exe 1.0.0.3850,
+    // sha256 08d72c2b1a7c938c50ff17b328b7f6719ccf84cefd58c67ae8d0e68676a4f954
+    // tools/re/port_build.py (3732 -> 3850): each RTTI name still has exactly one
+    // vtable with the same slot count (10/10/67/67/67/54). PointClimb slots 4/6/7
+    // are instruction-identical to 3732 (sim 1.0); slot 8 (sim 0.985) and slot 1
+    // (sim 0.995) differ only in member offsets of other objects (+0x1e0 -> +0x1e8,
+    // a vcall 0x748 -> 0x758); both still read [this+0x18]/[this+0x20]. A masked
+    // 40-instruction signature of every hooked 3732 slot hits exactly once in 3850,
+    // at the same address the vtable gives. The equip worker (0x192be90, sim 0.996)
+    // still reads actor->[+0x68]->[+0x38]; tools/re/port_offsets.py shows ctrl+0x140,
+    // status+0x90/+0x477 and equip+0x40 still used the same number of times.
+    inline constexpr BuildDef k3850 {
+        "CrimsonDesert.exe 1.0.0.3850 (Nov 30 2026 update)",
+        0x6B0D18E9u, 0x142F3000u, 0x13DEF4E8u,
+        { 0x05B360D0u, ".?AVPointClimbMovementMethod@pa@@" },
+        { 0x05B36128u, ".?AVLadderClimbMovementMethod@pa@@" },
+        { 0x05B5C6B0u, ".?AVClientEquipSlotActorComponent@pa@@" },
+        { 0x05ED7128u, ".?AVCommonEquipSlotActorComponent@pa@@" },
+        { 0x060FDE90u, ".?AVServerEquipSlotActorComponent@pa@@" },
+        { 0x05B63948u, ".?AVClientSkillActorComponent@pa@@" },
+        { 0x007C7C40u, 0x007C8550u, 0x007C8900u, 0x007C7280u, 0x007C7690u },
+        0x18,
+    };
+    // Newest first. 1.0.0.3576 was dropped in 0.1.6, 1.0.0.3663 in 0.1.7.
+    inline constexpr const BuildDef* kBuilds[] = { &k3850, &k3732 };
 
     // climbmod item keys.
     inline constexpr uint32_t kItemAxeAdze   = 1990000u;

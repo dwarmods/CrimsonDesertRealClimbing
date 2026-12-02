@@ -190,3 +190,14 @@ picked up one at a time: Adze, Hammer, Crampons; never equipped):
 - Known limit on 3732: the game's ItemInfo row format changed. DMM (and CDMW 0.12.0-alpha.5)
   cannot read it yet, so the gear pack's items 1990000/1/2 are not registered in-game.
   The pickup census cannot find them until the gear pack is rebuilt with a 3732-aware tool.
+
+## 0.1.7-diag (Dec 2 2026) - port to exe 1.0.0.3850
+
+- Gate accepts exe 1.0.0.3850 (PE TimeDateStamp 0x6B0D18E9, SizeOfImage 0x142F3000,
+  CheckSum 0x13DEF4E8) and 1.0.0.3732. 1.0.0.3663 was dropped. Any other build still fails closed.
+- All 6 RTTI vtables were found again by type name. PointClimb slots 4/6/7 are identical to 3732;
+  slots 1 and 8 differ only in other objects' member offsets. Every hooked slot was also found by
+  a masked byte signature at the same address. See `docs/research/port3850/`.
+- Component reads are unchanged: `[[actor+0x68]+0x38]` (equip worker), ctrl+0x140, status+0x90/+0x477
+  and equip+0x40 keep their use counts. Probes are the same as 0.1.6.
+- Gear pack 0.5.0 (built separately, not in this repo) registers items 1990000/1/2 on 3850.
