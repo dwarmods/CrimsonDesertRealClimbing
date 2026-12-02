@@ -23,9 +23,9 @@ class BuildTable(unittest.TestCase):
 
     def test_known_builds(self):
         b = builds()
-        self.assertEqual(set(b), {"k3663", "k3732"})
+        self.assertEqual(set(b), {"k3732", "k3850"})
         order = re.search(r"kBuilds\[\] = \{([^}]*)\}", HDR).group(1)
-        self.assertEqual([s.strip(" &") for s in order.split(",")], ["k3732", "k3663"])
+        self.assertEqual([s.strip(" &") for s in order.split(",")], ["k3850", "k3732"])
 
     def test_each_build_complete_and_distinct(self):
         b = builds()
@@ -43,7 +43,7 @@ class BuildTable(unittest.TestCase):
 
     def test_rtti_names_identical_across_builds(self):
         b = builds()
-        self.assertEqual(b["k3663"]["rtti"], b["k3732"]["rtti"])
+        self.assertEqual(b["k3732"]["rtti"], b["k3850"]["rtti"])
 
     def test_diag_defaults_never_modify_game(self):
         for key in ("AnimSwap", "KeepAxesDrawn"):
