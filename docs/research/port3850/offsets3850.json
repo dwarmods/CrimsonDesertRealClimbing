@@ -1,0 +1,63 @@
+{
+ ".?AVClientCharacterControlActorComponent@pa@@": {
+  "watched": {
+   "0x20": {
+    "old": 67,
+    "new": 68,
+    "near_new": {
+     "0x18": 54,
+     "0x1c": 3,
+     "0x24": 8,
+     "0x28": 34
+    }
+   },
+   "0x140": {
+    "old": 3,
+    "new": 3,
+    "near_new": {
+     "0x148": 1
+    }
+   },
+   "0x164": {
+    "old": 0,
+    "new": 0,
+    "near_new": {
+     "0x160": 2
+    }
+   }
+  }
+ },
+ ".?AVClientStatusActorComponent@pa@@": {
+  "watched": {
+   "0x90": {
+    "old": 4,
+    "new": 4,
+    "near_new": {
+     "0x88": 10,
+     "0x94": 3,
+     "0x98": 4
+    }
+   },
+   "0x477": {
+    "old": 3,
+    "new": 3,
+    "near_new": {}
+   }
+  }
+ },
+ ".?AVClientEquipSlotActorComponent@pa@@": {
+  "watched": {
+   "0x40": {
+    "old": 14,
+    "new": 15,
+    "near_new": {
+     "0x38": 2,
+     "0x48": 3
+    }
+   }
+  }
+ },
+ ".?AVClientInventoryActorComponent@pa@@": {
+  "watched": {}
+ }
+}
