@@ -296,3 +296,51 @@ def write_table(keys, rows):
 
 def deepcopy(tree):
     return copy.deepcopy(tree)
+
+# ---------------------------------------------------------------- 1.0.0.3840+ container (exe 1.0.0.3850)
+# The 2.06 line moved every row's `_stringKey` into the `.staticinfoheader` directory and added a
+# per-row u32 `_staticInfoIndex` right after the inline key (see docs/research/iteminfo_3850.md):
+#   header: u16 count, then per row: key[key_width], u32 name length, name (utf-8), u32 body offset, u32 size
+#   row:    key[key_width], u32 _staticInfoIndex, then the 3732 row from `_isBlocked` on (ItemInfo)
+def read_table_3850(body, header, key_width=4):
+    """Return (keys, rows, names, header_entries); header_entries keeps each raw directory entry."""
+    n = struct.unpack_from('<H', header, 0)[0]
+    p, keys, rows, names, raw = 2, [], {}, {}, {}
+    for _ in range(n):
+        k = int.from_bytes(header[p:p + key_width], 'little')
+        ln = struct.unpack_from('<I', header, p + key_width)[0]
+        nm = header[p + key_width + 4:p + key_width + 4 + ln]
+        off, size = struct.unpack_from('<II', header, p + key_width + 4 + ln)
+        end = p + key_width + 4 + ln + 8
+        if off + size > len(body):
+            raise RowError(f'row {k} runs past the body')
+        keys.append(k); rows[k] = body[off:off + size]; names[k] = nm; raw[k] = header[p:end]; p = end
+    if p != len(header):
+        raise RowError('unexpected header size')
+    return keys, rows, names, raw
+
+
+def write_table_3850(keys, rows, names, key_width=4):
+    body, header = bytearray(), bytearray(struct.pack('<H', len(keys)))
+    for k in keys:
+        nm = names[k]
+        header += int(k).to_bytes(key_width, 'little') + struct.pack('<I', len(nm)) + nm
+        header += struct.pack('<II', len(body), len(rows[k]))
+        body += rows[k]
+    return bytes(body), bytes(header)
+
+
+def static_info_index(row, key_width=4):
+    return struct.unpack_from('<I', row, key_width)[0]
+
+
+def iteminfo_row_3850_to_3732(name, row):
+    """3850 ItemInfo row + its directory name -> the equivalent 3732 row (decodable with grammar_3732())."""
+    return struct.pack('<I', len(name)) + name + row[0:4] + row[8:]
+
+
+def iteminfo_row_3732_to_3850(row, index):
+    """3732 ItemInfo row -> (directory name, 3850 row with the given _staticInfoIndex)."""
+    ln = struct.unpack_from('<I', row, 0)[0]
+    name, key = row[4:4 + ln], row[4 + ln:8 + ln]
+    return name, key + struct.pack('<I', index) + row[8 + ln:]
