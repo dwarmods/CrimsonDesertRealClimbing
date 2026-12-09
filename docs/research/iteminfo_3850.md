@@ -43,3 +43,26 @@ hash makes the tool stop.
   It rebuilds `cd_item_icon.xml` as the 3850 copy + our 3 icons.
 - Shop key 6600 is still `Store_Camp_Equipment`, and all 20 item groups the shop/group intents use
   still exist in 3850.
+
+## Live check under DMM 5.5.1 (Dec 9, 2026)
+
+Read-only checks after Mount. The game and DMM-built tables were inspected locally. Nothing from
+them is committed.
+
+- DMM 5.5.1 turns the pack's iteminfo into "3 edit(s), 3 of them new record(s)". It keeps new
+  records in the base table and renumbers their `_staticInfoIndex` to 7068-7070 (we shipped
+  8379-8381). Base iteminfo now holds 7071 rows. Our rows match what we shipped except that index.
+- **The game ignores the file's `_staticInfoIndex`.** In exe 1.0.0.3850 the ItemInfo row reader
+  (0x1417fcb70) stores key at obj+0 and the index at obj+4. The loader that calls it (0x1403e6df0)
+  then overwrites obj+4 with the directory slot (0x1403e6f19: `movzx eax, word [rsp+0x70]` /
+  `mov [rbp+4], eax`). The DLC merge (type 6 -> 0x142932830) works by key, with a name duplicate
+  check. So the shared index and DMM's renumbering are harmless.
+- The eng `item.paloc` that DMM served has all 6 of our strings. The icon XML lists our 3 icons.
+  Store 6600 has our 3 stock entries in base and dlc_01.
+- The ClimbmodASI 0.1.7 memory census found the keys 1990000/1/2 in live game memory (tens of
+  copies each), so the game loaded the tables.
+- **DesertLink AddItem 1.5.3 can't list DMM-added items.** Its log says "installed game archives:
+  8379 searchable item IDs". 8379 is vanilla 7068 base + 1311 DLC-only. AddItem builds its list from
+  the on-disk PAZ archives with its own reader and never sees tables DmmRuntime serves. The same
+  goes for any DMM item mod. To test the gear in game, buy it at store 6600 (Camp Quartermaster,
+  Greymane Camp).
