@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <map>
 #include <unordered_set>
+#include <cmath>
 
 extern "C" uintptr_t cm_orig[8] = {};
 extern "C" void cm_thunk0(); extern "C" void cm_thunk1(); extern "C" void cm_thunk2();
@@ -64,7 +65,7 @@ namespace
         g_set.logLevel       = IniInt(L"LogLevel", 1);
         g_set.hookPointClimb = IniInt(L"HookPointClimb", 1) != 0;
         g_set.equipScan      = IniInt(L"Probe", 1) != 0;
-        g_set.maxScans       = IniInt(L"MaxProbes", 8);
+        g_set.maxScans       = IniInt(L"MaxProbes", 12);
         g_set.nodeBudget     = IniInt(L"ScanNodeBudget", 600);
         g_set.animSwap       = IniInt(L"AnimSwap", 0) != 0;
         g_set.keepAxesDrawn  = IniInt(L"KeepAxesDrawn", 0) != 0;
@@ -150,7 +151,7 @@ namespace cm
 namespace
 {
     // ======================================================================
-    // 0.1.3-diag probes. Worker thread only; every game read goes through
+    // Census helpers (from 0.1.3-diag). Worker thread only; every game read goes through
     // mem::Read (VirtualQuery + ReadProcessMemory), so a stale pointer fails the
     // read instead of faulting. Nothing is written to the game.
     //
@@ -206,7 +207,7 @@ namespace
         return out;
     }
 
-    struct Comps { uintptr_t actor = 0, equip = 0, inv = 0, ctrl = 0; std::string invPath, equipPath; uintptr_t stat[3] = {}; int nStat = 0; };
+    struct Comps { uintptr_t actor = 0, equip = 0, inv = 0, ctrl = 0, arr = 0; std::string invPath, equipPath; uintptr_t stat[3] = {}; int nStat = 0; };
 
     Comps FindComps(uintptr_t self, bool logList)
     {
@@ -214,13 +215,18 @@ namespace
         mem::Get(self + g_b->ownerOffset, c.ctrl);
         mem::Get(self + 0x20, c.actor);
         uintptr_t arr = 0; uint32_t cnt = 0;
-        mem::Get(c.actor + 0x68, arr); mem::Get(c.actor + 0x70, cnt);
+        mem::Get(c.actor + 0x68, arr); mem::Get(c.actor + 0x70, cnt); c.arr = arr;
         if (logList) LOGI("[probe] actor=[climb+0x20]=%p (%s) components=[actor+0x68]=%p count?=[actor+0x70]=%u",
                           (void*)c.actor, Short(mem::RttiOfObject(c.actor)).c_str(), (void*)arr, cnt);
         for (unsigned i = 0; i < 96; ++i)
         {
             uintptr_t p = 0; if (!mem::Get(arr + 8u * i, p)) break;
             const char* r = mem::RttiOfObject(p);
+            if (logList && mem::PlausibleHeap(p))
+            {
+                uintptr_t vt = 0; mem::Get(p, vt);
+                if (mem::InImage(vt)) LOGI("[comps] actor+0x68>[+0x%X] vtable game+0x%llX%s%s", 8u * i, (unsigned long long)(vt - mem::Game().base), r ? " " : "", r ? Short(r).c_str() : "");
+            }
             if (!r) { if (i >= cnt && cnt) break; continue; }
             if (logList) LOGI("[probe]   comp[%u] actor+0x68>[+0x%X] = %s", i, 8u * i, Short(r).c_str());
             char path[64]; snprintf(path, sizeof path, "climb+0x20>actor+0x68>[+0x%X]", 8u * i);
@@ -228,6 +234,10 @@ namespace
             if (!c.inv && strstr(r, "InventoryActorComponent")) { c.inv = p; c.invPath = path; }
             if (c.nStat < 3 && (strstr(r, "Stat") || strstr(r, "Status")) && strstr(r, "Component")) c.stat[c.nStat++] = p;
         }
+        // 4014 (no RTTI beyond the pinned tables): fixed slots proven by the 0.1.8 log.
+        if (!c.inv) { mem::Get(arr + 0xB8, c.inv); c.invPath = "actor+0x68>[+0xB8] (fixed)"; }
+        if (!c.equip) { mem::Get(arr + 0x38, c.equip); c.equipPath = "actor+0x68>[+0x38] (fixed)"; }
+        if (!c.nStat) { mem::Get(arr + 0x20, c.stat[0]); if (c.stat[0]) c.nStat = 1; }
         if (!c.inv)
         {
             // Bounded typed walk from actor and climb object for an inventory component.
@@ -260,7 +270,6 @@ namespace
     // which addresses appear/disappear between climbs (with different gear carried)
     // is a direct, walk-independent presence signal. Read-only, worker thread.
     struct Census { std::vector<uintptr_t> hits[3]; double mb = 0; DWORD ms = 0; bool truncated = false; };
-    Census g_prevCensus; bool g_haveCensus = false;
 
     template <class F> void ForEachRwRegion(F&& f, DWORD budgetMs, bool& truncated)
     {
@@ -308,170 +317,225 @@ namespace
         return c;
     }
 
-    struct Range { uintptr_t lo, hi; std::string chain; };
-    std::vector<Range> g_invRanges; // blocks of the narrowed inventory walk (latest probe)
+    // ======================================================================
+    // 0.1.9-diag probes (exe 1.0.0.4014 has no RTTI, so nothing below needs class names).
+    //  [comps]  every component in [actor+0x68] with its vtable as game+RVA (static mapping later).
+    //  [census] once per launch: where the ItemInfo rows of 1990000/1/2 live and their runtime row index.
+    //  [inv]    structural walk of the inventory component (pointer / array / count), matching our
+    //           items by u32 key, by u32 runtime row index, or by a pointer into the item's row.
+    //  [anim]   climb-state fields the 4014 PointClimb code touches (static RE), per second on the wall.
+    //  [watch]  1 Hz snapshots of status / control / climb-touched components on the wall and for
+    //           10 s on the ground afterwards; at the end only the fields that behave like stamina
+    //           (fall on the wall, rise on the ground) or like climb/animation state are logged.
+    // ======================================================================
+    struct RecInfo { uint32_t row[3] = { 0x1B9C, 0x1B9D, 0x1B9E }; bool rowFromCensus[3] = {}; std::vector<uintptr_t> recs[3]; bool have = false; };
+    RecInfo g_rec;
 
-    const Range* InInv(uintptr_t a)
+    void CensusOnce(int sess)
     {
-        for (auto& r : g_invRanges) if (a >= r.lo && a < r.hi) return &r;
-        return nullptr;
-    }
-
-    // Who points at (or up to 0x100 before) each key copy? If the inventory stores a
-    // pointer to the ItemInfo row instead of the key, the number of owners of the row
-    // changes with every pickup/drop even though the key copies themselves do not.
-    using Owners = std::map<uintptr_t, std::vector<uintptr_t>>; // target -> pointer locations
-    Owners g_prevOwners; bool g_haveOwners = false;
-
-    Owners OwnerSearch(const std::vector<std::pair<uintptr_t, uint32_t>>& targets, bool& trunc)
-    {
-        Owners res;
-        if (targets.empty()) return res;
-        uintptr_t lo = ~(uintptr_t)0, hi = 0;
-        for (auto& t : targets) { lo = std::min(lo, t.first - 0x100); hi = std::max(hi, t.first); }
-        ForEachRwRegion([&](uintptr_t p, const uint8_t* d, size_t n) {
-            for (size_t o = 0; o + 8 <= n; o += 8)
-            {
-                uintptr_t q; memcpy(&q, d + o, 8);
-                if (q < lo || q >= hi || (q & 7)) continue;
-                for (auto& t : targets)
-                    if (q < t.first && t.first - q <= 0x100) { auto& v = res[t.first]; if (v.size() < 256) v.push_back(p + o); break; }
-            }
-        }, 25000, trunc);
-        return res;
-    }
-
-    void LogOwners(int sess, const std::vector<std::pair<uintptr_t, uint32_t>>& targets)
-    {
-        bool trunc = false;
-        Owners o = OwnerSearch(targets, trunc);
-        for (auto& t : targets)
-        {
-            const auto& cur = o[t.first];
-            int add = 0, rem = 0;
-            if (g_haveOwners)
-            {
-                const auto& old = g_prevOwners[t.first];
-                for (auto a : cur) if (std::find(old.begin(), old.end(), a) == old.end()) ++add;
-                for (auto a : old) if (std::find(cur.begin(), cur.end(), a) == cur.end()) ++rem;
-            }
-            LOGI("[owners %d] key %u copy %p: %zu pointer(s) to it%s (+%d new, -%d gone since previous climb)%s", sess, t.second, (void*)t.first,
-                 cur.size(), cur.size() >= 256 ? "+" : "", add, rem, trunc ? " [scan truncated]" : "");
-            int shown = 0;
-            for (auto a : cur)
-            {
-                const bool isNew = g_haveOwners && std::find(g_prevOwners[t.first].begin(), g_prevOwners[t.first].end(), a) == g_prevOwners[t.first].end();
-                if (g_haveOwners && !isNew) continue;
-                if (shown++ >= 6) break;
-                uintptr_t q = 0; mem::Get(a, q);
-                const Range* r = InInv(a);
-                uint32_t ctx[8] = {}; mem::Read(a - 0x10, ctx, sizeof ctx);
-                LOGI("[owners %d]   %s[%p] -> +0x%zX  %s%s  ctx %08X %08X %08X %08X | %08X %08X %08X %08X", sess, isNew ? "NEW " : "", (void*)a,
-                     (size_t)(t.first - q), r ? "in inv walk " : "", r ? r->chain.c_str() : "", ctx[0], ctx[1], ctx[2], ctx[3], ctx[4], ctx[5], ctx[6], ctx[7]);
-            }
-        }
-        g_prevOwners = std::move(o); g_haveOwners = true;
-    }
-
-    void CensusProbe(int sess)
-    {
+        if (g_rec.have) return;
         Census c = TakeCensus();
-        const char* nm[3] = { "AxeAdze(1990000)", "AxeHammer(1990001)", "Crampons(1990002)" };
-        LOGI("[census %d] scanned %.0f MB of writable memory in %lu ms%s: %s x%zu, %s x%zu, %s x%zu", sess, c.mb, (unsigned long)c.ms,
-             c.truncated ? " (TRUNCATED at 25 s)" : "", nm[0], c.hits[0].size(), nm[1], c.hits[1].size(), nm[2], c.hits[2].size());
-        std::vector<std::pair<uintptr_t, uint32_t>> fresh;
+        g_rec.have = true;
+        LOGI("[census %d] scanned %.0f MB in %lu ms%s: 1990000 x%zu, 1990001 x%zu, 1990002 x%zu", sess, c.mb, (unsigned long)c.ms,
+             c.truncated ? " (TRUNCATED)" : "", c.hits[0].size(), c.hits[1].size(), c.hits[2].size());
         for (int k = 0; k < 3; ++k)
         {
-            const auto& cur = c.hits[k];
-            if (g_haveCensus)
-            {
-                const auto& old = g_prevCensus.hits[k];
-                int add = 0, rem = 0;
-                for (auto a : cur) if (std::find(old.begin(), old.end(), a) == old.end()) { ++add; if (fresh.size() < 6) fresh.push_back({ a, kItemAxeAdze + k }); }
-                for (auto a : old) if (std::find(cur.begin(), cur.end(), a) == cur.end()) ++rem;
-                LOGI("[census %d] %s: %d new copies, %d gone since the previous climb", sess, nm[k], add, rem);
-            }
-            else for (auto a : cur) if (fresh.size() < 6) fresh.push_back({ a, kItemAxeAdze + k });
-            int shown = 0;
-            for (auto a : cur)
-            {
-                if (shown++ >= 8) break;
-                uint32_t ctx[12] = {}; mem::Read(a - 0x10, ctx, sizeof ctx);
-                const Range* r = InInv(a);
-                LOGI("[census %d]   %u @%p%s%s: %08X %08X %08X %08X [%08X] %08X %08X %08X %08X %08X %08X %08X", sess, kItemAxeAdze + k, (void*)a,
-                     r ? " in inv walk " : "", r ? r->chain.c_str() : "", ctx[0], ctx[1], ctx[2], ctx[3], ctx[4], ctx[5], ctx[6], ctx[7], ctx[8], ctx[9], ctx[10], ctx[11]);
-            }
+            std::map<uint32_t, int> votes;
+            for (auto a : c.hits[k]) { uint32_t nx = 0; if (mem::Get(a + 4, nx) && nx >= 0x1000 && nx < 0x10000) votes[nx]++; }
+            int best = 0; for (auto& v : votes) if (v.second > best) { best = v.second; g_rec.row[k] = v.first; g_rec.rowFromCensus[k] = true; }
+            for (auto a : c.hits[k]) { uint32_t nx = 0; if (mem::Get(a + 4, nx) && nx == g_rec.row[k] && g_rec.recs[k].size() < 8) g_rec.recs[k].push_back(a); }
+            std::string s; for (auto a : g_rec.recs[k]) { char t[24]; snprintf(t, sizeof t, " %p", (void*)a); s += t; }
+            LOGI("[census %d] %u: runtime row %u (0x%X)%s, key+row copies:%s", sess, kItemAxeAdze + k, g_rec.row[k], g_rec.row[k],
+                 g_rec.rowFromCensus[k] ? "" : " (fallback, not seen)", s.c_str());
         }
-        std::vector<std::pair<uintptr_t, uint32_t>> targets;
-        for (int k = 0; k < 3; ++k) for (size_t i = 0; i < c.hits[k].size() && i < 4; ++i) targets.push_back({ c.hits[k][i], kItemAxeAdze + k });
-        LogOwners(sess, targets);
-        for (auto& f : fresh) LOGI("[census %d] new copy of %u at %p", sess, f.second, (void*)f.first);
-        g_prevCensus = std::move(c); g_haveCensus = true;
     }
 
-    // ---- [inv] narrowed walk ----------------------------------------------------
-    // Only the component's own container fields (from the 0.1.4 layout dump), and only
-    // typed objects whose class name mentions Item/Inventory: the 0.1.4 walk leaked into
-    // faction managers, frame events and neighbouring heap objects.
+    bool IsCompPtr(const Comps& c, uintptr_t p)
+    {
+        if (p == c.actor) return true;
+        for (unsigned i = 0; i < 96; ++i) { uintptr_t q = 0; if (!mem::Get(c.arr + 8u * i, q)) break; if (q == p) return true; }
+        return false;
+    }
+
     void InventoryProbe(const Comps& c, int sess)
     {
-        g_invRanges.clear();
-        if (!c.inv) { LOGI("[inv %d] no ClientInventoryActorComponent on the climbing actor", sess); return; }
-        static const uint32_t roots[] = { 0x18, 0x48, 0x68, 0x70, 0xF8, 0x100, 0x118, 0x140 };
-        std::string line;
-        for (uint32_t ro : roots)
+        if (!c.inv) { LOGI("[inv %d] no inventory component (actor+0x68>[+0xB8]) on the climbing actor", sess); return; }
+        struct N { uintptr_t a; size_t n; int d; std::string chain; };
+        std::vector<N> q{ { c.inv, 0x400, 0, "inv" } };
+        std::unordered_set<uintptr_t> seen{ c.inv };
+        std::vector<uint8_t> buf(0x4000);
+        std::unordered_set<uintptr_t> byKey[3], byRow[3], byPtr[3];
+        int lines = 0; size_t nodes = 0;
+        const size_t budget = (size_t)std::max(g_set.nodeBudget, 1500);
+        for (size_t qi = 0; qi < q.size() && nodes < budget && !g_stop; ++qi)
         {
-            uintptr_t p = 0; uint32_t cnt = 0; mem::Get(c.inv + ro, p); mem::Get(c.inv + ro + 8, cnt);
-            if (!mem::PlausibleHeap(p)) continue;
-            struct N { uintptr_t a; int d; std::string chain; };
-            char rn[24]; snprintf(rn, sizeof rn, "inv+0x%X", ro);
-            std::vector<N> q{ { p, 1, std::string(rn) } };
-            std::unordered_set<uintptr_t> seen{ p };
-            int keyLike = 0, ours = 0; static uint8_t buf[0x200];
-            for (size_t qi = 0; qi < q.size() && q.size() < 1500; ++qi)
+            const N nd = q[qi];
+            const size_t n = ReadUpTo(nd.a, buf.data(), nd.n); if (!n) continue;
+            ++nodes;
+            for (size_t o = 0; o + 4 <= n; o += 4)
             {
-                const N nd = q[qi]; const size_t n = ReadUpTo(nd.a, buf, sizeof buf); if (!n) continue;
-                g_invRanges.push_back({ nd.a, nd.a + n, nd.chain });
-                for (size_t o = 0; o + 4 <= n; o += 4)
+                uint32_t v; memcpy(&v, buf.data() + o, 4);
+                for (int k = 0; k < 3; ++k)
                 {
-                    uint32_t v; memcpy(&v, buf + o, 4);
-                    if (KeyLike(v)) ++keyLike;
-                    if (IsKey(v)) { ++ours; LOGI("[inv %d] climbmod key %u at %s+0x%zX", sess, v, nd.chain.c_str(), o); }
-                }
-                if (nd.d >= 4) continue;
-                for (size_t o = 0; o + 8 <= n; o += 8)
-                {
-                    uintptr_t x; memcpy(&x, buf + o, 8);
-                    if (!mem::PlausibleHeap(x) || mem::InImage(x) || !seen.insert(x).second) continue;
-                    const char* r = mem::RttiOfObject(x);
-                    if (r && !strstr(r, "Item") && !strstr(r, "Inventory")) continue;
-                    char t[24]; snprintf(t, sizeof t, "+0x%zX>", o);
-                    q.push_back({ x, nd.d + 1, nd.chain + t + (r ? Short(r) : std::string("[raw]")) });
+                    const char* how = nullptr; long rel = 0;
+                    if (v == kItemAxeAdze + (uint32_t)k) { if (byKey[k].insert(nd.a + o).second) how = "key"; }
+                    else if (v == g_rec.row[k]) { if (byRow[k].insert(nd.a + o).second) how = "row"; }
+                    else if (!(o & 7) && o + 8 <= n)
+                    {
+                        uintptr_t p; memcpy(&p, buf.data() + o, 8);
+                        for (auto r : g_rec.recs[k]) if (p + 0x40 >= r && p <= r + 0x400) { rel = (long)(p - r); if (byPtr[k].insert(nd.a + o).second) how = "ptr"; break; }
+                    }
+                    if (how && lines < 40)
+                    {
+                        ++lines;
+                        uint32_t ctx[8] = {}; mem::Read(nd.a + o - std::min<size_t>(o, 0x10), ctx, sizeof ctx);
+                        LOGI("[inv %d] %u by %s%s at %s+0x%zX (%p)%s%lX ctx %08X %08X %08X %08X | %08X %08X %08X %08X", sess, kItemAxeAdze + k, how,
+                             "", nd.chain.c_str(), o, (void*)(nd.a + o), how[0] == 'p' ? (rel >= 0 ? " ->rec+0x" : " ->rec-0x") : " ", how[0] == 'p' ? (unsigned long)(rel >= 0 ? rel : -rel) : 0ul,
+                             ctx[0], ctx[1], ctx[2], ctx[3], ctx[4], ctx[5], ctx[6], ctx[7]);
+                    }
                 }
             }
-            char s[96]; snprintf(s, sizeof s, " %s(n=%u):%zu blk/%d keys/%d ours", rn, cnt, q.size(), keyLike, ours); line += s;
+            if (nd.d >= 4) continue;
+            for (size_t o = 0; o + 8 <= n && nd.n <= 0x400; o += 8)
+            {
+                uintptr_t x; memcpy(&x, buf.data() + o, 8);
+                if (!mem::PlausibleHeap(x) || mem::InImage(x) || IsCompPtr(c, x) || !seen.insert(x).second) continue;
+                // pointer followed by a small count: treat as an array and read more of it
+                uint32_t cnt = 0; if (o + 12 <= n) memcpy(&cnt, buf.data() + o + 8, 4);
+                size_t want = 0x200;
+                if (cnt >= 1 && cnt <= 4096) want = std::min<size_t>(std::max<size_t>(0x200, (size_t)cnt * 0x40), 0x4000);
+                char t[40]; snprintf(t, sizeof t, "+0x%zX>%s", o, want > 0x200 ? "[arr]" : "");
+                q.push_back({ x, want, nd.d + 1, nd.chain + t });
+            }
         }
-        LOGI("[inv %d] narrowed walk:%s", sess, line.c_str());
+        LOGI("[inv %d] presence (distinct hits) adze key/row/ptr=%zu/%zu/%zu hammer=%zu/%zu/%zu crampons=%zu/%zu/%zu (walked %zu blocks%s)", sess,
+             byKey[0].size(), byRow[0].size(), byPtr[0].size(), byKey[1].size(), byRow[1].size(), byPtr[1].size(),
+             byKey[2].size(), byRow[2].size(), byPtr[2].size(), nodes, nodes >= budget ? ", budget hit" : "");
     }
 
-    // ---- [track] 1 Hz candidates for stamina and climb state ----------------------
-    // 0.1.4 session 2: [[stat+0x90]+0x30]+0xD8 (same object as [[ctrl+0x20]+0x110]+0xD8)
-    // fell 15162->14666 on the wall and rose 12902->14506 off it: stamina-like.
-    void Track(const Comps& c, bool onWall)
+    // ---- [anim] fields read/written by PointClimb begin/end on 4014 (tools/re static pass) ------
+    struct AnimState { uint8_t kind = 0, kind2 = 0, b298 = 0, b299 = 0, b29a = 0, b2b4 = 0, flagB8 = 0; uint32_t d210 = 0, d90 = 0; int32_t equip40 = 0; uint64_t c1a0_6f0 = 0, c1a0 = 0; };
+    AnimState ReadAnim(const Comps& c, uintptr_t self)
     {
-        if (!c.ctrl || !c.nStat) return;
-        uintptr_t s1 = 0, s2 = 0, a1 = 0, a2 = 0, move = 0;
-        mem::Get(c.stat[0] + 0x90, s1); mem::Get(s1 + 0x30, s2);
-        mem::Get(c.ctrl + 0x20, a1); mem::Get(a1 + 0x110, a2);
-        mem::Get(c.ctrl + 0x140, move);
-        float f[6] = {}; mem::Read(s2 + 0xD0, f, sizeof f);
-        uint32_t mode = 0, ctl164 = 0; uint8_t flag477 = 0;
-        mem::Get(move + 0x10, mode); mem::Get(c.ctrl + 0x164, ctl164); mem::Get(c.stat[0] + 0x477, flag477);
-        static float last = -1; static uint32_t lastMode = 0xFFFFFFFF;
-        if (f[2] == last && mode == lastMode && !onWall) return;
-        last = f[2]; lastMode = mode;
-        LOGI("[track] %s S=%p%s +0xD0..E4: %g %g [%g] %g %g %g | move.mode=%u ctrl+0x164=%u stat+0x477=%u",
-             onWall ? "WALL" : "off ", (void*)s2, s2 == a2 ? "" : " (ctrl path differs)", f[0], f[1], f[2], f[3], f[4], f[5], mode, ctl164, flag477);
+        AnimState s;
+        mem::Get(self + 0x2c, s.kind); mem::Get(self + 0x2d, s.kind2);
+        mem::Get(self + 0x298, s.b298); mem::Get(self + 0x299, s.b299); mem::Get(self + 0x29a, s.b29a); mem::Get(self + 0x2b4, s.b2b4);
+        mem::Get(self + 0x210, s.d210);
+        uintptr_t move = 0, sub = 0; mem::Get(c.ctrl + 0x140, move); mem::Get(move + 0x2E1, sub);
+        mem::Get(sub + 0xB8, s.flagB8); mem::Get(sub + 0x90, s.d90);
+        mem::Get(c.equip + 0x40, s.equip40);
+        mem::Get(c.arr + 0x1A0, s.c1a0); mem::Get(s.c1a0 + 0x6F0, s.c1a0_6f0);
+        return s;
+    }
+    void LogAnim(const char* when, const Comps& c, uintptr_t self)
+    {
+        const AnimState s = ReadAnim(c, self);
+        LOGI("[anim] %s climb+0x2c kind=%u +0x2d=%u +0x298..29a=%u/%u/%u +0x2b4=%u +0x210=%u | [[ctrl+0x140]+0x2E1]+0xB8=%u +0x90=%u | equip+0x40=%d | comp+0x1A0=%p +0x6F0=%llX",
+             when, s.kind, s.kind2, s.b298, s.b299, s.b29a, s.b2b4, s.d210, s.flagB8, s.d90, s.equip40, (void*)s.c1a0, (unsigned long long)s.c1a0_6f0);
+    }
+
+    // ---- [watch] wall-vs-ground field differ ---------------------------------------------
+    struct WRoot { std::string name; uintptr_t a; size_t n; };
+    struct WSample { bool wall; std::vector<std::vector<uint8_t>> d; };
+    std::vector<WRoot> g_roots; std::vector<WSample> g_samples;
+
+    void AddRoot(const std::string& name, uintptr_t a, size_t n)
+    {
+        if (!mem::PlausibleHeap(a) || g_roots.size() >= 48) return;
+        for (auto& r : g_roots) if (r.a == a) return;
+        g_roots.push_back({ name, a, n });
+    }
+    void BuildRoots(const Comps& c, uintptr_t self)
+    {
+        g_roots.clear(); g_samples.clear();
+        AddRoot("climb", self, 0x300);
+        uintptr_t st = c.nStat ? c.stat[0] : 0;
+        if (!st) mem::Get(c.arr + 0x20, st);
+        AddRoot("status", st, 0x800);
+        uint8_t sb[0x200] = {};
+        int kids = 0;
+        if (mem::Read(st, sb, sizeof sb))
+            for (size_t o = 8; o < sizeof sb && kids < 20; o += 8)
+            {
+                uintptr_t p; memcpy(&p, sb + o, 8);
+                if (mem::InImage(p) || IsCompPtr(c, p)) continue;
+                if (!mem::PlausibleHeap(p)) continue; ++kids; char t[32]; snprintf(t, sizeof t, "status+0x%zX>", o); AddRoot(t, p, 0x400);
+            }
+        AddRoot("ctrl", c.ctrl, 0x400);
+        uintptr_t move = 0, sub = 0; mem::Get(c.ctrl + 0x140, move); mem::Get(move + 0x2E1, sub);
+        AddRoot("ctrl+0x140>", move, 0x400); AddRoot("ctrl+0x140>+0x2E1>", sub, 0x200);
+        AddRoot("equip", c.equip, 0x400);
+        static const uint32_t comps[] = { 0x1A0, 0x30, 0x58, 0x60, 0x70, 0x80, 0x88 };
+        for (uint32_t o : comps) { uintptr_t p = 0; mem::Get(c.arr + o, p); char t[32]; snprintf(t, sizeof t, "comp+0x%X", o); AddRoot(t, p, 0x800); }
+    }
+    void TakeSample(bool wall)
+    {
+        if (g_roots.empty() || g_samples.size() >= 40) return;
+        WSample s; s.wall = wall;
+        for (auto& r : g_roots) { std::vector<uint8_t> v(r.n); if (!mem::Read(r.a, v.data(), r.n)) v.clear(); s.d.push_back(std::move(v)); }
+        g_samples.push_back(std::move(s));
+    }
+    void Analyze(int sess)
+    {
+        std::vector<const WSample*> W, G;
+        for (auto& s : g_samples) (s.wall ? W : G).push_back(&s);
+        if (W.size() < 2 || G.size() < 2) { LOGI("[watch %d] not enough samples (wall %zu, ground %zu): hold the wall 3 s+ and stand 8 s+", sess, W.size(), G.size()); g_samples.clear(); return; }
+        struct Cand { double score; std::string line; };
+        std::vector<Cand> stam, state, moving;
+        for (size_t ri = 0; ri < g_roots.size(); ++ri)
+        {
+            auto ok = [&](const WSample* s) { return s->d[ri].size() == g_roots[ri].n; };
+            bool all = true; for (auto s : W) all &= ok(s); for (auto s : G) all &= ok(s); if (!all) continue;
+            const size_t n = g_roots[ri].n;
+            for (size_t o = 0; o + 4 <= n; o += 4)
+            {
+                auto u = [&](const WSample* s) { uint32_t v; memcpy(&v, s->d[ri].data() + o, 4); return v; };
+                auto isPtrHalf = [&](const WSample* s) { size_t b = o & ~(size_t)7; if (b + 8 > n) return false; uintptr_t p; memcpy(&p, s->d[ri].data() + b, 8); return mem::PlausibleHeap(p) || mem::InImage(p); };
+                if (isPtrHalf(W[0]) || isPtrHalf(G.back())) continue;
+                // stamina-like: float or int, falls on the wall, rises on the ground
+                for (int asFloat = 1; asFloat >= 0; --asFloat)
+                {
+                    auto val = [&](const WSample* s) { uint32_t v = u(s); if (asFloat) { float f; memcpy(&f, &v, 4); return (double)f; } return (double)(int32_t)v; };
+                    bool good = true; int dec = 0, inc = 0;
+                    for (auto s : W) { double v = val(s); if (!(v == v) || std::fabs(v) < 0.5 || std::fabs(v) > 1e7) good = false; }
+                    for (auto s : G) { double v = val(s); if (!(v == v) || std::fabs(v) < 0.5 || std::fabs(v) > 1e7) good = false; }
+                    if (!good) continue;
+                    for (size_t i = 1; i < W.size(); ++i) { double a = val(W[i - 1]), b = val(W[i]); if (b < a) ++dec; else if (b > a) good = false; }
+                    for (size_t i = 1; i < G.size(); ++i) { double a = val(G[i - 1]), b = val(G[i]); if (b > a) ++inc; else if (b < a) good = false; }
+                    if (!good || !dec || !inc) continue;
+                    const double w0 = val(W.front()), w1 = val(W.back()), g0 = val(G.front()), g1 = val(G.back());
+                    char t[256]; snprintf(t, sizeof t, "%s+0x%zX %s wall %g->%g (%d drops) ground %g->%g (%d rises)", g_roots[ri].name.c_str(), o,
+                                          asFloat ? "f32" : "i32", w0, w1, dec, g0, g1, inc);
+                    stam.push_back({ (w0 - w1) / std::fabs(w0) + (g1 - g0) / std::fabs(g1) + 0.1 * (dec + inc), t });
+                }
+                // state-like: one value all wall, another all ground
+                const uint32_t wv = u(W[0]), gv = u(G.back());
+                bool cw = true, cg = true; for (auto s : W) cw &= u(s) == wv; size_t gs = G.size() > 2 ? 1 : 0;
+                for (size_t i = gs; i < G.size(); ++i) cg &= u(G[i]) == gv;
+                if (cw && cg && wv != gv && state.size() < 400)
+                {
+                    char t[160]; snprintf(t, sizeof t, "%s+0x%zX wall=%u (0x%X) ground=%u (0x%X)", g_roots[ri].name.c_str(), o, wv, wv, gv, gv);
+                    state.push_back({ (double)ri, t });
+                }
+                // changes while on the wall between a few values (animation node / clip / phase ids)
+                std::vector<uint32_t> dv; for (auto s : W) { uint32_t v = u(s); if (std::find(dv.begin(), dv.end(), v) == dv.end()) dv.push_back(v); }
+                if (dv.size() >= 2 && dv.size() <= 6 && dv.size() < W.size() && moving.size() < 400)
+                {
+                    float f; memcpy(&f, &dv[0], 4);
+                    if (f == f && std::fabs(f) > 1e-3f && std::fabs(f) < 1e6f) continue; // plain floats (positions, timers) are noise here
+                    std::string t = g_roots[ri].name + "+0x"; char h[16]; snprintf(h, sizeof h, "%zX:", o); t += h;
+                    for (auto s : W) { snprintf(h, sizeof h, " %X", u(s)); t += h; }
+                    moving.push_back({ (double)ri, t });
+                }
+            }
+        }
+        std::sort(stam.begin(), stam.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });
+        LOGI("[watch %d] %zu wall + %zu ground samples over %zu blocks: %zu stamina-like, %zu wall/ground state, %zu changing on wall", sess, W.size(), G.size(),
+             g_roots.size(), stam.size(), state.size(), moving.size());
+        for (size_t i = 0; i < stam.size() && i < 12; ++i) LOGI("[watch %d] STAMINA? %s", sess, stam[i].line.c_str());
+        for (size_t i = 0; i < state.size() && i < 30; ++i) LOGI("[watch %d] STATE %s", sess, state[i].line.c_str());
+        for (size_t i = 0; i < moving.size() && i < 16; ++i) LOGI("[watch %d] ONWALL %s", sess, moving[i].line.c_str());
+        g_samples.clear();
     }
 
     // ---- worker --------------------------------------------------------------
@@ -480,7 +544,8 @@ namespace
         constexpr unsigned kU2 = 1; // index of update2 in kSlotLabel
         DWORD lastSummary = GetTickCount(), lastU2Change = 0, sessStart = 0, endedAt = 0, lastTrack = 0;
         long prev[kSlots] = {}, lastU2 = 0;
-        bool climbing = false, probedThis = false, haveComps = false; int sess = 0, grabs = 0, probed = 0;
+        bool climbing = false, probedThis = false, haveComps = false, pendingAnalyze = false, watching = false;
+        int sess = 0, grabs = 0, probed = 0;
         uintptr_t self = 0;
         Comps comps;
         while (!g_stop)
@@ -499,8 +564,9 @@ namespace
                     self = e.self; ++grabs; lastU2Change = now;
                     if (!climbing)
                     {
-                        climbing = true; ++sess; grabs = 1; sessStart = e.tick; probedThis = false;
-                        LOGI("[climb] session %d: PointClimb begin this=%p", sess, (void*)e.self);
+                        if (pendingAnalyze) { Analyze(sess); pendingAnalyze = false; }
+                        climbing = true; ++sess; grabs = 1; sessStart = e.tick; probedThis = false; watching = false;
+                        LOGI("[test] climb %d begin (probe %d of MaxProbes=%d) this=%p", sess, std::min(probed + 1, g_set.maxScans), g_set.maxScans, (void*)e.self);
                     }
                     else LOGV("[climb] grab/begin #%d this=%p", grabs, (void*)e.self);
                 }
@@ -510,24 +576,29 @@ namespace
             {
                 probedThis = true;
                 comps = FindComps(self, !haveComps); haveComps = true;
+                LogAnim("begin+0.6s", comps, self);
                 if (g_set.equipScan && probed < g_set.maxScans)
                 {
-                    ++probed;
+                    ++probed; watching = true;
+                    BuildRoots(comps, self);
+                    CensusOnce(sess);
                     InventoryProbe(comps, sess);
-                    CensusProbe(sess);
                 }
             }
             if (climbing && now - lastU2Change > 1500)
             {
                 climbing = false; endedAt = now;
-                LOGI("[climb] session %d ended: %lu ms on the wall, %d grab(s)", sess, (unsigned long)(lastU2Change - sessStart), grabs);
+                LOGI("[test] climb %d end: %lu ms on the wall, %d grab(s)", sess, (unsigned long)(lastU2Change - sessStart), grabs);
+                if (haveComps) LogAnim("end+1.5s", comps, self);
+                pendingAnalyze = watching;
             }
-            // 1 Hz tracking while on the wall and for 8 s after leaving it.
-            if (haveComps && now - lastTrack >= 1000 && (climbing || now - endedAt < 8000))
+            if (haveComps && now - lastTrack >= 1000 && (climbing || now - endedAt < 10000))
             {
                 lastTrack = now;
-                Track(comps, climbing);
+                if (watching) TakeSample(climbing);
+                if (climbing && probedThis) LogAnim("wall", comps, self);
             }
+            if (pendingAnalyze && !climbing && now - endedAt >= 10000) { Analyze(sess); pendingAnalyze = false; LOGI("[test] climb %d done: you can start the next climb", sess); }
             if (now - lastSummary >= 10000)
             {
                 lastSummary = now;
