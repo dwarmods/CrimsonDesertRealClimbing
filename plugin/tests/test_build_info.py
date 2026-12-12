@@ -23,9 +23,9 @@ class BuildTable(unittest.TestCase):
 
     def test_known_builds(self):
         b = builds()
-        self.assertEqual(set(b), {"k3732", "k3850"})
+        self.assertEqual(set(b), {"k3732", "k3850", "k4014"})
         order = re.search(r"kBuilds\[\] = \{([^}]*)\}", HDR).group(1)
-        self.assertEqual([s.strip(" &") for s in order.split(",")], ["k3850", "k3732"])
+        self.assertEqual([s.strip(" &") for s in order.split(",")], ["k4014", "k3850", "k3732"])
 
     def test_each_build_complete_and_distinct(self):
         b = builds()
@@ -44,6 +44,19 @@ class BuildTable(unittest.TestCase):
     def test_rtti_names_identical_across_builds(self):
         b = builds()
         self.assertEqual(b["k3732"]["rtti"], b["k3850"]["rtti"])
+        self.assertEqual(b["k3850"]["rtti"], b["k4014"]["rtti"])
+
+    def test_rttiless_build_pins_every_gate_vtable(self):
+        b = builds()
+        known = re.search(r"kKnown4014\[\] = \{(.*?)\n    \};", HDR, re.S).group(1)
+        rows = re.findall(r'\{ 0x([0-9A-F]+)u, "([^"]+)",\s+(\d+), 0x([0-9A-F]+)u,\s+(\d+), 0x([0-9A-F]+)u \}', known)
+        self.assertEqual(len(rows), 9)
+        pinned = {(int(r[0], 16), r[1]) for r in rows}
+        vts = b["k4014"]["nums"][3:9]
+        for vt, name in zip(vts, b["k4014"]["rtti"]):
+            self.assertIn((vt, name), pinned)
+        for r in rows:
+            self.assertNotEqual(r[2], r[4])
 
     def test_diag_defaults_never_modify_game(self):
         for key in ("AnimSwap", "KeepAxesDrawn"):
