@@ -47,10 +47,26 @@ namespace cm::mem
     }
     bool PlausibleHeap(uintptr_t p) { return p >= 0x10000 && p < 0x00007FFFFFFFFFFFull && (p & 7) == 0; }
 
+    static const KnownVtable* g_known = nullptr; static unsigned g_nKnown = 0;
+    void SetKnownVtables(const KnownVtable* t, unsigned n) { g_known = t; g_nKnown = n; }
+    const char* KnownNameOfVtable(uintptr_t vt)
+    {
+        const auto& g = Game();
+        for (unsigned i = 0; i < g_nKnown; ++i)
+        {
+            const KnownVtable& k = g_known[i];
+            if (g.base + k.rva != vt) continue;
+            uintptr_t a = 0, b = 0;
+            if (Get(vt + 8u * k.s1, a) && Get(vt + 8u * k.s2, b) && a == g.base + k.r1 && b == g.base + k.r2) return k.name;
+            return nullptr;
+        }
+        return nullptr;
+    }
     const char* RttiOfVtable(uintptr_t vt)
     {
         const auto& g = Game();
         uintptr_t col = 0;
+        if (g_nKnown) return KnownNameOfVtable(vt);   // build without RTTI: only pinned vtables have names
         if (!InImage(vt - 8, 8) || !Get(vt - 8, col) || !InImage(col, 0x18)) return nullptr;
         uint32_t sig = 0, td = 0, self = 0;
         if (!Get(col, sig) || sig != 1 || !Get(col + 0x0C, td) || !Get(col + 0x14, self)) return nullptr;

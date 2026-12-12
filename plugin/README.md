@@ -191,6 +191,14 @@ picked up one at a time: Adze, Hammer, Crampons; never equipped):
   cannot read it yet, so the gear pack's items 1990000/1/2 are not registered in-game.
   The pickup census cannot find them until the gear pack is rebuilt with a 3732-aware tool.
 
+## 0.1.8-diag (Dec 12 2026) - port to exe 1.0.0.4014
+
+- Accepts exe 1.0.0.4014, 1.0.0.3850 and 1.0.0.3732; anything else still does nothing.
+- 4014 ships without RTTI, so its 6 gate vtables (and the inventory/status/control/equip tables the
+  census looks for) are checked by two pinned slot values each instead of by RTTI name. See
+  docs/research/port4014.md.
+- Logging and hooks are otherwise unchanged (pass-through, log-only).
+
 ## 0.1.7-diag (Dec 2 2026) - port to exe 1.0.0.3850
 
 - Gate accepts exe 1.0.0.3850 (PE TimeDateStamp 0x6B0D18E9, SizeOfImage 0x142F3000,

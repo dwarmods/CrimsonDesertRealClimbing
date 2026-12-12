@@ -82,11 +82,17 @@ namespace
         auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(g.base + dos->e_lfanew);
         for (const BuildDef* b : kBuilds)
             if (nt->FileHeader.TimeDateStamp == b->timeDateStamp && nt->OptionalHeader.SizeOfImage == b->sizeOfImage &&
-                nt->OptionalHeader.CheckSum == b->checkSum) { g_b = b; return true; }
+                nt->OptionalHeader.CheckSum == b->checkSum)
+            {
+                g_b = b;
+                if (b->known)   // layout-identical structs; see build_info.h / mem.h
+                    mem::SetKnownVtables(reinterpret_cast<const mem::KnownVtable*>(b->known), b->nKnown);
+                return true;
+            }
         snprintf(why, n, "PE identity TimeDateStamp=%08lX SizeOfImage=%08lX CheckSum=%08lX matches neither "
-                 "exe 1.0.0.3850 (%08X/%08X/%08X) nor 1.0.0.3732 (%08X/%08X/%08X)",
+                 "exe 1.0.0.4014 (%08X/%08X/%08X), 1.0.0.3850 (%08X/%08X/%08X) nor 1.0.0.3732 (%08X/%08X/%08X)",
                  (unsigned long)nt->FileHeader.TimeDateStamp, (unsigned long)nt->OptionalHeader.SizeOfImage,
-                 (unsigned long)nt->OptionalHeader.CheckSum, k3850.timeDateStamp, k3850.sizeOfImage, k3850.checkSum,
+                 (unsigned long)nt->OptionalHeader.CheckSum, k4014.timeDateStamp, k4014.sizeOfImage, k4014.checkSum, k3850.timeDateStamp, k3850.sizeOfImage, k3850.checkSum,
                  k3732.timeDateStamp, k3732.sizeOfImage, k3732.checkSum);
         return false;
     }
@@ -552,7 +558,7 @@ void Start(HMODULE self)
 
     ReadSettings();
     log::Open((g_dir + L"ClimbmodASI.log").c_str(), g_set.logLevel);
-    LOGI("[mod] Climbmod ASI %s (accepts exe 1.0.0.3850 and 1.0.0.3732 only). LogLevel=%d Enabled=%d HookPointClimb=%d "
+    LOGI("[mod] Climbmod ASI %s (accepts exe 1.0.0.4014, 1.0.0.3850 and 1.0.0.3732 only). LogLevel=%d Enabled=%d HookPointClimb=%d "
          "Probe=%d MaxProbes=%d AnimSwap=%d KeepAxesDrawn=%d", kVersion, g_set.logLevel, g_set.enabled, g_set.hookPointClimb,
          g_set.equipScan, g_set.maxScans, g_set.animSwap, g_set.keepAxesDrawn);
     {
@@ -569,8 +575,8 @@ void Start(HMODULE self)
     LOGI("[mod] game build recognised: %s", g_b->label);
     const Vt checks[] = { g_b->pointClimb, g_b->ladderClimb, g_b->clientEquipSlot, g_b->commonEquipSlot, g_b->serverEquipSlot, g_b->clientSkill };
     for (const auto& v : checks)
-        if (!VtableOk(v)) { LOGI("[mod] RTTI check failed for %s at game+0x%X, doing nothing.", v.rtti, v.rva); return; }
-    LOGI("[mod] build identity and 6 RTTI vtables verified.");
+        if (!VtableOk(v)) { LOGI("[mod] vtable check failed for %s at game+0x%X, doing nothing.", v.rtti, v.rva); return; }
+    LOGI(g_b->known ? "[mod] build identity and 6 vtables verified (no RTTI in this build: pinned slot values)." : "[mod] build identity and 6 RTTI vtables verified.");
 
     if (g_set.animSwap || g_set.keepAxesDrawn)
         LOGI("[mod] AnimSwap/KeepAxesDrawn requested but this is the diagnostic build: the animation selector "
