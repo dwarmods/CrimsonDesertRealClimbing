@@ -75,6 +75,16 @@ def grammar_3732():
     return g
 
 
+def grammar_4014():
+    """ItemInfo grammar for exe 1.0.0.4014: 3732/3850 plus one zero u16 per PageData entry.
+
+    See docs/research/iteminfo_4014.md.
+    """
+    g = grammar_3732()
+    insert_field_after(g, 'PageData', '_unk3732_pageTail', '_unk4014_pageTail2', ['raw', 2])
+    return g
+
+
 # Filled in from the corpus measurement (owner, insert-after field, new name).
 EDITS_3732_SUB = [('PageData', '_rightPageRelatedKnowledgeInfo', '_unk3732_pageTail')]
 

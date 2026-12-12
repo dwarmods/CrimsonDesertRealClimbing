@@ -1,3 +1,4 @@
+import json
 """Offline tests for the ItemInfo codec. Synthetic rows only: no game data is used or stored."""
 import pathlib, sys, unittest
 
@@ -66,6 +67,16 @@ class Codec(unittest.TestCase):
             back, ew = ic.decode_row(raw, g)
             self.assertEqual(back, tree)
             self.assertEqual(ic.encode_row(back, g, ew), raw)
+
+    def test_4014_grammar_roundtrip_and_page_field(self):
+        g = ic.grammar_4014()
+        tree = synth(g, g['root'])
+        raw = ic.encode_row(tree, g)
+        back, ew = ic.decode_row(raw, g)
+        self.assertEqual(back, tree)
+        self.assertEqual(ic.encode_row(back, g, ew), raw)
+        self.assertIn('_unk4014_pageTail2', json.dumps(g))
+        self.assertNotIn('_unk4014_pageTail2', json.dumps(self.g32))
 
     def test_3732_layout_delta(self):
         t32 = synth(self.g32, self.g32['root'])
